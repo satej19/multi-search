@@ -8,11 +8,19 @@
       "node"
     ],
     "strict": true,
-    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
     "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": "src",
     "outDir": "dist"
   },
   "include": [
-    "**/*.ts"
+    "src/**/*.ts"
   ]
 }
