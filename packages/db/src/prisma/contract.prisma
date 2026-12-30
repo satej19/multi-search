@@ -1,0 +1,313 @@
+// use prisma-8
+// Multi-Research AI — data contract
+// See DECISIONS.md (ADR-20/21/24) and STEPS.md task 0.6.
+// NOTE: embedding dimension (768) MUST match the chosen EMBEDDING_MODEL
+// (ADR-19, pending approval). Changing it later requires a migration.
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+extension vector {}
+extension pg_trgm {}
+
+enum job_status {
+  @@type("pg/text@1")
+  queued   = "queued"
+  running  = "running"
+  completed = "completed"
+  failed   = "failed"
+  cancelled = "cancelled"
+}
+
+enum task_status {
+  @@type("pg/text@1")
+  pending   = "pending"
+  running   = "running"
+  completed = "completed"
+  failed    = "failed"
+  skipped   = "skipped"
+}
+
+enum agent_role {
+  @@type("pg/text@1")
+  planner    = "planner"
+  web_research = "web_research"
+  doc_research  = "doc_research"
+  analyst    = "analyst"
+  verifier   = "verifier"
+  writer     = "writer"
+  dashboard  = "dashboard"
+}
+
+enum execution_status {
+  @@type("pg/text@1")
+  running   = "running"
+  completed = "completed"
+  failed    = "failed"
+  retried   = "retried"
+}
+
+enum document_status {
+  @@type("pg/text@1")
+  pending    = "pending"
+  processing = "processing"
+  ready      = "ready"
+  failed     = "failed"
+}
+
+model User {
+  id           Int                @id @default(autoincrement())
+  email        String             @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime           @default(now()) @onCreate(now())
+  updatedAt    temporal.UpdatedAt
+
+  jobs          ResearchJob[]
+  documents     Document[]
+  tokenUsages   TokenUsage[]
+}
+
+model ResearchJob {
+  id             Int         @id @default(autoincrement())
+  user           User        @relation(fields: [userId], references: [id])
+  userId         Int
+  query          String
+  status         job_status  @default(queued)
+  idempotencyKey String?     @unique
+  // planner output: subtasks, assigned agents, budgets
+  plan           Json(storage: jsonb)? @default(json`{}`)
+  // quality-gate verdict + limitations surfaced to the user
+  qualityReport  Json(storage: jsonb)? @default(json`{}`)
+  error          String?
+  heartbeatAt    DateTime?
+  createdAt      DateTime    @default(now()) @onCreate(now())
+  updatedAt      temporal.UpdatedAt
+  completedAt    DateTime?
+
+  tasks       ResearchTask[]
+  executions  AgentExecution[]
+  documents   ResearchJobDocument[]
+  sources     Source[]
+  findings    Finding[]
+  report      Report?
+  citations   Citation[]
+  tokenUsages TokenUsage[]
+
+  @@index([userId, sort(createdAt, Desc)])
+  @@index([status])
+}
+
+// Join table: which uploaded documents were attached to a research job.
+model ResearchJobDocument {
+  id         Int          @id @default(autoincrement())
+  job        ResearchJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId      Int
+  document   Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId Int
+  attachedAt DateTime     @default(now()) @onCreate(now())
+
+  @@unique([jobId, documentId])
+}
+
+model ResearchTask {
+  id          Int          @id @default(autoincrement())
+  job         ResearchJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId       Int
+  parentId    Int?
+  title       String
+  description String?
+  agentRole   agent_role
+  status      task_status  @default(pending)
+  // subtask spec produced by the planner (search queries, doc filters, etc.)
+  input       Json(storage: jsonb)? @default(json`{}`)
+  // subtask result summary
+  output      Json(storage: jsonb)? @default(json`{}`)
+  sortOrder   Int          @default(0)
+  attempts    Int          @default(0)
+  error       String?
+  createdAt   DateTime     @default(now()) @onCreate(now())
+  updatedAt   temporal.UpdatedAt
+  completedAt DateTime?
+
+  executions AgentExecution[]
+
+  @@index([jobId, status])
+  @@index([jobId, sortOrder])
+}
+
+model AgentExecution {
+  id           Int               @id @default(autoincrement())
+  job          ResearchJob       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId        Int
+  task         ResearchTask?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  taskId       Int?
+  role         agent_role
+  status       execution_status  @default(running)
+  // LangGraph checkpoint/thread id for resume (ADR-27)
+  checkpointId String?
+  input        Json(storage: jsonb)? @default(json`{}`)
+  output       Json(storage: jsonb)? @default(json`{}`)
+  tokensUsed   Int               @default(0)
+  costUsd      NumericBigNumber(12, 6)?
+  startedAt    DateTime          @default(now()) @onCreate(now())
+  finishedAt   DateTime?
+  error        String?
+
+  @@index([jobId, role])
+  @@index([checkpointId])
+}
+
+model Document {
+  id           Int             @id @default(autoincrement())
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int
+  filename     String
+  mimeType     String
+  sizeBytes    BigInt
+  storageKey   String          @unique
+  status       document_status @default(pending)
+  pageCount    Int?
+  error        String?
+  createdAt    DateTime        @default(now()) @onCreate(now())
+  updatedAt    temporal.UpdatedAt
+  processedAt  DateTime?
+
+  chunks   DocumentChunk[]
+  jobLinks ResearchJobDocument[]
+
+  @@index([userId, sort(createdAt, Desc)])
+  @@index([status])
+}
+
+model DocumentChunk {
+  id         Int      @id @default(autoincrement())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId Int
+  chunkIndex Int
+  text       String
+  tokenCount Int?
+  // { page, section, heading, ... } — preserved end-to-end for citations
+  metadata   Json(storage: jsonb)? @default(json`{}`)
+  // 768 dims — must match EMBEDDING_MODEL (ADR-19 pending)
+  embedding  pgvector.Vector(768)?
+  createdAt  DateTime @default(now()) @onCreate(now())
+
+  citations Citation[]
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+  // HNSW cosine index for ANN search — expression form required for pgvector
+  @@index(expression: sql`"embedding" vector_cosine_ops`, type: "hnsw", name: "chunk_embedding_cosine")
+}
+
+model Source {
+  id               Int       @id @default(autoincrement())
+  job              ResearchJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId            Int
+  url              String
+  normalizedUrl    String
+  title            String?
+  snippet          String?
+  domain           String?
+  contentHash      String?
+  publishedAt      DateTime?
+  fetchedAt        DateTime  @default(now()) @onCreate(now())
+  // full extracted text kept for verification/citation quoting (size-capped)
+  extractedText    String?
+  extractionStatus String?   // ok | thin | failed | js_required
+  metadata         Json(storage: jsonb)? @default(json`{}`)
+
+  citations Citation[]
+  findings  FindingSource[]
+
+  @@unique([jobId, normalizedUrl])
+  @@index([jobId])
+  @@index([domain])
+}
+
+model Finding {
+  id         Int       @id @default(autoincrement())
+  job        ResearchJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId      Int
+  // e.g. comparison_point | fact | trend | risk
+  category   String
+  statement  String
+  detail     String?
+  confidence NumericBigNumber(4, 3)?
+  // supported | partial | unsupported | contradicted (set by verifier)
+  status     String    @default("unverified")
+  createdAt  DateTime  @default(now()) @onCreate(now())
+
+  sources    FindingSource[]
+  citations  Citation[]
+
+  @@index([jobId, status])
+}
+
+model FindingSource {
+  id         Int      @id @default(autoincrement())
+  finding    Finding  @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  findingId  Int
+  source     Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  sourceId   Int
+  // exact quote/snippet backing this finding
+  evidence   String?
+
+  @@unique([findingId, sourceId])
+}
+
+model Report {
+  id        Int       @id @default(autoincrement())
+  job       ResearchJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId     Int        @unique
+  version   Int        @default(1)
+  title     String
+  // canonical structured report (ADR-29): sections, tables, dashboard spec refs
+  content   Json(storage: jsonb)
+  createdAt DateTime   @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+}
+
+model Citation {
+  id         Int           @id @default(autoincrement())
+  job        ResearchJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId      Int
+  report     Report?       @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reportId   Int?
+  finding    Finding?      @relation(fields: [findingId], references: [id], onDelete: SetNull)
+  findingId  Int?
+  // exactly one of sourceId / chunkId should be set (enforced in service layer)
+  source     Source?       @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  sourceId   Int?
+  chunk      DocumentChunk? @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+  chunkId    Int?
+  // the claim text the citation supports
+  claimText  String
+  quote      String?
+
+  @@index([jobId])
+  @@index([reportId])
+  @@index([chunkId])
+}
+
+model TokenUsage {
+  id           Int       @id @default(autoincrement())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int
+  job          ResearchJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  jobId        Int?
+  provider     String    // gemini | openai | ...
+  model        String
+  purpose      String?   // planner | web_research | embeddings | ...
+  inputTokens  Int
+  outputTokens Int
+  costUsd      NumericBigNumber(12, 6)?
+  latencyMs    Int?
+  createdAt    DateTime  @default(now()) @onCreate(now())
+
+  @@index([userId, sort(createdAt, Desc)])
+  @@index([jobId])
+}
