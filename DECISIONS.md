@@ -69,14 +69,12 @@ Companion docs: `STEPS.md` (implementation), `TRADEOFFS.md` (analysis).
 - **Why:** LangChain gives tool-calling, structured output, and LangGraph node interop for free; but we keep a thin internal interface so provider swap doesn't leak.
 - **Consequences:** LangChain API churn — pin versions, verify at install (STEPS checklist). Escape hatch: interface allows dropping to raw SDKs per-provider if needed.
 
-## ADR-09 — Gemini vs OpenAI vs Claude as primary — **Proposed**
+## ADR-09 — Gemini vs OpenAI vs Claude as primary — **Accepted**
 
-- **Context:** Spec says Gemini primary, OpenAI fallback.
-- **Chosen (proposed):** Gemini 2.x flash-class model primary (cost/context), OpenAI GPT-4o-mini/5-mini-class fallback.
-- **Why:** Cost per research job dominates (many calls/job); Gemini's large context suits evidence-heavy prompts; OpenAI fallback hedges outages and gives a second structured-output implementation to validate against.
-- **Alternatives:** Claude primary (strong reasoning, pricier); OpenAI primary.
-- **Needs approval:** exact model IDs at implementation time (verify current lineup — do not hardcode stale names).
-- **Consequences:** Two provider integrations to maintain; structured-output quirks differ per provider — Zod validation normalizes.
+- **Context:** Spec says Gemini primary, OpenAI fallback. User decision (2026-12-31): **Gemini primary, OpenRouter fallback** — OpenRouter is an OpenAI-compatible gateway giving many fallback models under one key.
+- **Chosen:** `gemini-3.5-flash-lite` primary (verified working 2026-12-31; `gemini-3.5-flash` returned 503 high-demand), `openai/gpt-4o-mini` via OpenRouter fallback (`OPENROUTER_MODEL` env-selectable).
+- **Why:** Cost per research job dominates; flash-lite class suits high-volume agent calls; OpenRouter hedges Gemini outages and provides model diversity.
+- **Consequences:** Model IDs live in env (`GEMINI_MODEL`, `OPENROUTER_MODEL`) — swap without code changes. Structured-output quirks differ per provider — Zod validation normalizes.
 
 ## ADR-10 — Model fallback architecture — **Accepted**
 
@@ -138,7 +136,8 @@ Companion docs: `STEPS.md` (implementation), `TRADEOFFS.md` (analysis).
 
 ## ADR-19 — Embedding model — **Proposed**
 
-- **Chosen (proposed):** Single embedding model for MVP — Gemini `text-embedding-004` (768d) if Gemini primary confirmed, else OpenAI `text-embedding-3-small` (1536d). **Pin ONE — mixed dims break vector search.**
+- **Chosen (proposed):** Single embedding model for MVP — Gemini `gemini-embedding-001` (3072d, reducible) if Gemini primary confirmed, else an OpenRouter embedding model. **Pin ONE — mixed dims break vector search.** Contract column is currently `pgvector.Vector(768)` — must be updated to match before Phase 6.4.
+- **Status:** dimension in `contract.prisma` (768) is a placeholder pending this decision — flagged in STEPS 0.6.
 - **Alternatives:** Local models (bge/mxbai via Ollama/transformers.js — free, private, slower); voyage/cohere APIs.
 - **Why:** API embeddings are cheap at our scale, no GPU ops, same provider-failover story as LLM.
 - **Needs approval:** final model + dimension; must match `vector(N)` column.
