@@ -17,3 +17,6 @@ storage/uploads/*
 # logs
 *.log
 .DS_Store
+
+# turbo cache
+.turbo/
