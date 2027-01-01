@@ -75,7 +75,7 @@ async function runToolStep(
   if (step.action === 'search') {
     if (!step.query) return 'Tool error: search step missing "query"';
     state.searchesUsed++;
-    const res = await opts.search.search({ query: step.query, purpose: step.purpose, maxResults: aiEnv.SEARCH_MAX_RESULTS });
+    const res = await opts.search.search({ query: step.query, purpose: step.purpose ?? undefined, maxResults: aiEnv.SEARCH_MAX_RESULTS });
     for (const r of res.results) {
       const normalized = normalizeUrl(r.url);
       if (!state.sources.has(normalized)) {
@@ -96,9 +96,10 @@ async function runToolStep(
   }
 
   if (step.action === 'fetch') {
-    if (!step.urls?.length) return 'Tool error: fetch step missing "urls"';
+    const urls = step.urls;
+    if (!urls?.length) return 'Tool error: fetch step missing "urls"';
     const pages: string[] = [];
-    for (const url of step.urls) {
+    for (const url of urls) {
       if (state.fetchesUsed >= (opts.budgets ? budgetsOf(opts).maxFetches : aiEnv.RESEARCH_MAX_FETCHES)) break;
       state.fetchesUsed++;
       try {
@@ -219,7 +220,12 @@ function finalize(query: string, answer: AgentAnswer, state: RunState): Research
   const parsed = ResearchResultSchema.parse({
     query,
     summary: answer.summary,
-    findings: answer.findings,
+    findings: answer.findings.map((f) => ({
+      ...f,
+      detail: f.detail ?? undefined,
+      confidence: f.confidence ?? undefined,
+      evidence: f.evidence.map((e) => ({ ...e, confidence: e.confidence ?? undefined })),
+    })),
     sources: [...state.sources.values()],
     gaps: answer.gaps,
   });
