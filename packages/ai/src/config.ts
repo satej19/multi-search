@@ -23,6 +23,23 @@ const aiEnvSchema = z.object({
   FALLBACK_LLM_PROVIDER: z.enum(['gemini', 'openrouter']).default('openrouter'),
   LLM_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   LLM_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+
+  // Phase 4 — web research tools
+  TINYFISH_API_KEY: z.string().optional().default(''),
+  TINYFISH_SEARCH_URL: z.string().url().default('https://api.search.tinyfish.ai'),
+  TINYFISH_FETCH_URL: z.string().url().default('https://api.fetch.tinyfish.ai'),
+  SEARCH_PROVIDER: z.enum(['tinyfish']).default('tinyfish'),
+  EXTRACT_PROVIDER: z.enum(['tinyfish']).default('tinyfish'),
+  TOOL_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(45_000),
+  SEARCH_MAX_RESULTS: z.coerce.number().int().min(1).max(20).default(8),
+  EXTRACT_MAX_CHARS: z.coerce.number().int().positive().default(30_000),
+  EXTRACT_CONTEXT_CHARS: z.coerce.number().int().positive().default(6_000),
+
+  // Phase 4 — research agent budgets
+  RESEARCH_MAX_SEARCHES: z.coerce.number().int().min(0).default(6),
+  RESEARCH_MAX_FETCHES: z.coerce.number().int().min(0).default(6),
+  RESEARCH_MAX_ITERATIONS: z.coerce.number().int().min(1).default(8),
+  RESEARCH_MAX_TOKENS: z.coerce.number().int().min(0).default(60_000),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;

@@ -19,7 +19,8 @@
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "smoke:research": "tsx scripts/research-smoke.ts"
   },
   "license": "ISC",
   "dependencies": {
