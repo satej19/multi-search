@@ -49,3 +49,20 @@ export {
 export type { Evidence, Finding, ResearchSource, ResearchResult } from './schemas/evidence.js';
 export { runResearch } from './agents/researchAgent.js';
 export type { ResearchBudgets, ResearchOptions } from './agents/researchAgent.js';
+export { AgentRoleSchema } from './agents/schemas.js';
+export type { AgentRole, AgentStep, AgentAnswer } from './agents/schemas.js';
+
+// Phase 5 — LangGraph orchestration
+export { createResearchGraph } from './orchestration/graph.js';
+export type { ResearchGraph } from './orchestration/graph.js';
+export { ResearchGraphState } from './orchestration/state.js';
+export type {
+  ResearchGraphStateType,
+  Subtask,
+  Plan,
+  ReportDraft,
+  DashboardSpec,
+  GraphBudgets,
+  IdentifiedFinding,
+} from './orchestration/state.js';
+export type { GraphContext } from './orchestration/context.js';
